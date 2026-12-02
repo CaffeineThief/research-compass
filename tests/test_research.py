@@ -44,6 +44,7 @@ def candidate():
 
 def state():
     s = new_state("TEST ONLY — research", True)
+    s.pop("full_paper_workflow")  # This shared fixture represents an existing session.
     s["stages"] = dict.fromkeys(s["stages"], "complete")
     s["papers"] = [paper()]
     s["profile"]["resource_budget"] = {"status": "confirmed", "weeks": 8, "gpu_hours_per_week": 20,

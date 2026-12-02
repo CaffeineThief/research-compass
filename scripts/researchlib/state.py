@@ -22,6 +22,7 @@ def new_state(topic, test_data=False):
         raise ValueError("관심 주제가 필요합니다.")
     return {
         "schema_version": 1, "topic": topic, "test_data": test_data,
+        "full_paper_workflow": True,
         "created_at": now(), "profile": dict.fromkeys(PROFILE),
         "config": {"recent_years": 5, "max_requests": 20, "max_results": 100,
                    "max_seconds": 900, "request_timeout": 15, "cache_hours": 24,

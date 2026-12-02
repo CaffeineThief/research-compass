@@ -159,8 +159,16 @@ search-review의 relevant_paper_ids는 질의의 실제 채택·재사용 기록
 python3 "$SCRIPT" review-scope ./research-run/state.json C1 ./scope-review.json
 ```
 
-필드는 original_question, narrowed_question, reason, knowledge_gain(새 지식), decision_impact(결과가 바꿀 판단), scope_loss(잃는 범위와 원래 문제의 의미), alternative(더 넓은 문제를 유지할 대안), rationale, verdict, next_actions(문자열 배열), evidence(기존 문헌의 ID·버전·열람 위치·범위 참조 배열)다. verdict는 pending/retain/revise/discard다. pending은 앞의 두 질문·reason·비어 있지 않은 next_actions부터 작성하고 미확인 가치를 만들어 채우지 않는다. 완료 판정에는 모든 설명 필드를 기록하며 retain 축소안을 실제 채택하려면 읽은 본문 근거가 필요하다. 근거 배열의 형식은 기존 주장 참조와 같다.
+필드는 original_question, narrowed_question, reason, knowledge_gain(새 지식), decision_impact(결과가 바꿀 판단), scope_loss(잃는 범위와 원래 문제의 의미), alternative(더 넓은 문제를 유지할 대안), rationale, verdict, next_actions(문자열 배열), evidence(기존 문헌의 ID·버전·열람 위치·범위 참조 배열)다. verdict는 pending/retain/revise/discard다. pending은 앞의 두 질문·reason·비어 있지 않은 next_actions부터 작성하고 미확인 가치를 만들어 채우지 않는다. 완료 판정에는 모든 설명 필드를 기록하며 retain 축소안을 실제 채택하려면 읽은 본문 근거가 필요하다. full_paper_workflow=true에서는 전문 근거를 사용한다. 근거 배열의 형식은 기존 주장 참조와 같다.
 
 현재 plan.question이 narrowed_question인 경우 retain 판정과 본문 근거를 확인하며, 미완료·재설계·폐기 판정은 조건부와 최종 검증 오류로 처리한다. 현재 질문이 original_question이면 원래 질문을 유지한 것으로 읽고 축소안의 폐기 때문에 원래 후보를 자동 탈락시키지 않는다. 둘 다 아니면 검토 갱신이 필요하다. 비교 대상 질문을 문구 변경한 경우 검토 기록도 맞춰 갱신한다.
 
 명령은 scope_review_history에 시각·검토 내용을 보존하고 해당 후보의 candidates 이후를 stale로 만든다. 같은 검토의 반복 기록은 이력·사용량을 늘리지 않는다. 다른 후보나 원래 question을 자동 수정하지 않으며, 잘못된 입력은 저장 전에 거부한다. 자동 검증은 검토 내용의 존재·문헌 연결·현재 질문과의 대응을 확인하고, 연구 가치 자체의 타당성 판단은 원문을 대조하는 에이전트가 맡는다.
+
+### 전문 비교와 연구 방향
+
+새 세션은 full_paper_workflow=true로 시작한다. 기존 세션도 새 후보를 조사하거나 결론을 갱신할 때 이 값을 true로 설정하고 부족한 원문 근거를 보강한다. 저장된 이전 보고서를 다시 읽거나 내보낼 때는 기존 기록을 유지한다.
+
+후보 생성 전에 공백의 literature_comparison에 papers 배열과 comparability(직접 비교 가능한 범위), alternative_explanation(조건 차이와 대안 설명), open_question(남은 질문과 검증 방향)을 기록한다. 각 논문 행은 role, question, data_split, baseline, metric, result와 method_evidence, result_evidence를 갖는다. 두 근거는 기존 문헌 근거 형식을 사용하며 같은 논문의 같은 버전에서 실제 확인한 위치와 scope=full_text를 기록한다. 비실험 연구는 비교 기준·지표에 해당 여부와 이유를 나타낸다. 프리프린트와 출판본을 두 편으로 세지 않는다.
+
+후보의 direction은 {id, label, rationale} 객체다. 같은 기여를 검증하는 변형에는 같은 id를 일관되게 사용한다. 순위에는 모든 후보를 표시하고, 기본 요약은 방향마다 가장 높은 후보를 하나 고른다. 명시적인 최종 선택에도 방향별 대표 하나를 적용한다. CLI는 기록된 그룹을 사용하며 질문의 의미가 같은지는 원문과 가설을 대조한 검토자가 판단한다.

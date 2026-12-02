@@ -147,3 +147,19 @@ python3 "$SCRIPT" export ./research-run/state.json --final --format all
 resource_plan.scope의 독립 평가 단위와 제공된 사건 단위는 효과 계획과 같아야 한다. 불일치는 입력 오류로 validate에서 먼저 보고하며, 값이 부족해 추가 측정이 필요한 정상 pending 기록과 구분한다. 내보내기에도 같은 단위 검사를 적용한다.
 
 최종 노벨티 검사는 후보별 search_ids가 성공한 novelty 갈래 검색을 가리키는지와 distinct_within_scope 판정·불확실성 기록도 함께 확인한다. 검색 ID만 없거나 실패·다른 갈래를 가리키는 상태를 6축 비교가 채워졌다는 이유로 최종 통과시키지 않는다.
+
+## 9. 파일럿 결과로 후보 재평가
+
+결과를 보기 전에 실험 계획을 등록하고 기준선과 후보에 같은 데이터 버전·평가 분할·지표·통제 조건을 적용한다. 자원 측정용 record-pilot은 그대로 사용한다. 아래 명령은 가설에 대한 파일럿 판단을 기록한다.
+
+```sh
+python3 "$SCRIPT" record-pilot-protocol ./research-run/state.json C1 ./protocol.json
+python3 "$SCRIPT" record-pilot-result ./research-run/state.json C1 ./result.json
+python3 "$SCRIPT" evaluate ./research-run/state.json
+```
+
+- 계획은 id, metric, direction(higher/lower), minimum_delta(최소 개선량), baseline, data_version, controls, below_target(revise/stop)을 기록한다. 실험을 진행할 만큼 의미 있는 변화와 비교 한계를 먼저 정한다. 당시 질문·가설·최소 실험·설계를 저장한다.
+- 결과는 run_id, protocol_id, status(measured/failed/inconclusive), data_version, configuration(코드 버전·실행 설정·분할·시드 등을 식별하는 값), notes(관찰 범위와 한계), source(실제 평가 로그)를 기록한다. 같은 조건에서 비교를 완료한 measured에는 baseline_value와 candidate_value를 넣는다. 기준선 실행 오류·통제 불일치·정밀도 부족은 failed 또는 inconclusive로 기록한다.
+- 실제 개선량이 계획 기준 이상이면 continue로 표시한다. 미달이면 계획에 정해 둔 revise 또는 stop을 적용한다. 실행 실패·판정 불가·변경된 설계는 재검토가 필요하다. stop은 해당 파일럿 설계의 중단이며 원래 질문의 일반적 반증을 뜻하지 않는다.
+- 제안 점수는 보존한다. 같은 평가 상태에서 진행 근거가 있는 후보를 앞에 두고 재검토 후보는 뒤로 보낸다. 보고서에서 중단 후보도 실행 근거와 함께 확인할 수 있다. 기존 명시 선택은 사용자가 검토할 수 있게 남으며, 중단·재검토 후보는 최종 선택 오류로 표시한다.
+- 질문·가설·최소 실험·설계를 바꾸면 새 계획 ID가 필요하다. 계획과 실행 이력을 원본 데이터에 남긴다. CLI는 계획이 결과보다 먼저 등록됐는지와 로그 참조 형식을 검사한다. 결과를 보기 전에 계획을 정했는지, 로그가 정확한지, 통제 조건을 지켰는지는 실행 이력과 원본으로 대조한다.

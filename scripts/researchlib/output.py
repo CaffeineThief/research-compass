@@ -8,8 +8,11 @@ from .evaluation import (rank, gap_errors, novelty_errors, review_errors, select
 from .journals import verified_field, recheck_journals, venue_fields, schedule_check, submission_plan, zone
 from .literature import validate_claims, validate_paper, evidence_errors, evidence_version, valid_id_list
 from .planning import planning_errors, pilot_estimate, resource_budget, resource_check
+from .pilot_review import pilot_decision, pilot_review_errors
 from .budget import search_coverage
 from .state import validate_config, candidate_stages, progress_stages, STAGES
+from .synthesis import (PAPER_COLUMNS, COMPARISON_SUMMARY, candidate_comparison_errors,
+                        comparison_errors, direction_errors, direction_id)
 
 RESEARCH_FLOW_FIELDS = {
     "problem": "문제 정의", "prior_work": "기존 연구의 해결 범위", "research_gap": "남은 연구 공백",
@@ -43,6 +46,8 @@ def validate(state, final=False):
     for key in ("profile", "config", "usage", "stages"):
         if not isinstance(state.get(key), dict):
             errors.append(f"{key}: 객체 필요")
+    if "full_paper_workflow" in state and not isinstance(state["full_paper_workflow"], bool):
+        errors.append("full_paper_workflow: boolean 필요")
     if errors:
         return errors
     report = state.get("report", {})
@@ -69,6 +74,8 @@ def validate(state, final=False):
         if all(isinstance(candidate.get(key, {}), dict) for key in ("plan", "novelty", "gates", "scores")):
             errors.extend(f"candidate {candidate['id']}: {e}" for e in review_errors(candidate))
         errors.extend(f"candidate {candidate['id']}: {e}" for e in scope_review_errors(candidate))
+        errors.extend(f"candidate {candidate['id']}: {e}" for e in direction_errors(candidate))
+        errors.extend(f"candidate {candidate['id']}: {e}" for e in pilot_review_errors(candidate))
         if "gap_ids" in candidate and not valid_id_list(candidate["gap_ids"]):
             errors.append(f"candidate {candidate['id']}.gap_ids: 고유한 문자열 ID 배열 필요")
         if "gap_review" in candidate:
@@ -118,6 +125,8 @@ def validate(state, final=False):
         refs = gap.get("claim_ids")
         if not valid_id_list(refs) or not refs or set(refs) - claim_ids:
             errors.append(f"gap {gap.get('id')}: 근거 주장 참조 필요")
+        if "literature_comparison" in gap:
+            errors.extend(f"gap {gap['id']}: {e}" for e in comparison_errors(gap["literature_comparison"], state))
     for candidate in state["candidates"]:
         if not candidate.get("paper_ids") or set(candidate["paper_ids"]) - paper_ids:
             errors.append(f"candidate {candidate.get('id')}: 없거나 제외된 근거 문헌")
@@ -144,7 +153,7 @@ def validate(state, final=False):
             except ValueError as exc:
                 errors.append(str(exc))
     try:
-        rank(state)
+        evaluations = {row["id"]: row for row in rank(state)}
         selected_candidates(state)
         search_coverage(state)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -169,9 +178,20 @@ def validate(state, final=False):
         elif not selected and not report.get("no_candidate_reason"):
             errors.append("추천 후보가 없으면 report.no_candidate_reason 필요")
         else:
+            seen_directions = set()
             for candidate in state["candidates"]:
                 if candidate["id"] not in selected:
                     continue
+                cid = candidate["id"]
+                direction = direction_id(candidate)
+                if direction in seen_directions:
+                    errors.append(f"candidate {cid}: 연구 방향 {direction}에서 대표 후보 하나만 선택")
+                if direction:
+                    seen_directions.add(direction)
+                if evaluations[cid]["pilot_status"] in ("revise", "failed", "inconclusive", "stale"):
+                    errors.append(f"candidate {cid}: 파일럿 결과 재검토 후 최종 선택 가능")
+                errors.extend(f"candidate {cid}: {issue}" for issue in direction_errors(candidate, required=state.get("full_paper_workflow")))
+                errors.extend(f"candidate {cid}: {issue}" for issue in candidate_comparison_errors(candidate, state))
                 if (candidate.get("review") or {}).get("stage", "detailed") != "detailed":
                     errors.append(f"candidate {candidate['id']}: 최종 선택 전 상세 검토 필요")
                 for stage, status in candidate_stages(state, candidate).items():
@@ -180,7 +200,7 @@ def validate(state, final=False):
                 errors.extend(f"candidate {candidate['id']}: {issue}" for issue in scope_review_reasons(candidate, state))
                 errors.extend(f"candidate {candidate['id']}: {issue}" for issue in gap_errors(candidate, state))
                 errors.extend(f"candidate {candidate['id']}: {issue}" for issue in novelty_errors(candidate, state))
-                if next(r for r in rank(state) if r['id'] == candidate['id'])["status"] == "rejected":
+                if evaluations[cid]["status"] == "rejected":
                     errors.append(f"candidate {candidate['id']}: 탈락 후보는 최종 추천 불가")
                 errors.extend(f"candidate {candidate['id']}: {e}" for e in planning_errors(candidate, final=True))
                 for key in PLAN_FIELDS:
@@ -199,6 +219,12 @@ def cell(value):
     return str(value if value is not None else "미정").replace("|", "\\|").replace("\n", " ")
 
 
+def read_source(version, location):
+    locations = [version.get("read_evidence", {})] + version.get("read_locations", [])
+    return next((loc for loc in locations if isinstance(loc, dict) and loc.get("location") == location),
+                version.get("source") or {})
+
+
 def markdown(state):
     result = rank(state)
     label = "테스트용 데이터 — 실제 연구 근거가 아님" if state["test_data"] else "실제 자료 세션 — 출처 확인 범위 내 해석"
@@ -214,7 +240,16 @@ def markdown(state):
         actions = (c.get("review") or {}).get("next_actions", [])
         risk = plan.get("resources_risks") or "; ".join(results[c["id"]]["reasons"])
         scope_actions = (c.get("scope_review") or {}).get("next_actions", []) if scope_review_reasons(c, state) else []
-        action = next(iter(scope_actions or tasks or actions), "미정 — 첫 주 작업 작성 필요")
+        pilot_action = {
+            "continue": "파일럿 범위 밖에서도 결과가 유지되는지 검증",
+            "revise": "계획의 비교 조건과 가설을 재검토",
+            "stop": "현재 설계를 중단하고 다른 후보 검토",
+            "failed": "기준선 실행과 평가 로그 확인",
+            "inconclusive": "판정에 필요한 통제와 측정 정밀도 확인",
+            "stale": "현재 설계에 맞는 파일럿 결과 확보",
+        }.get(results[c['id']]["pilot_status"])
+        next_actions = scope_actions or ([pilot_action] if pilot_action else tasks or actions)
+        action = next(iter(next_actions), "미정 — 첫 주 작업 작성 필요")
         values = [f"[{cell(c['id'])}: {cell(c['title'])}](#candidate-{index}) / {results[c['id']]['status']}",
                   plan.get("problem"), plan.get("question"), plan.get("method") or plan.get("minimum_experiment"),
                   plan.get("expected_contribution"), risk or "미정 — 위험 검토 필요", action]
@@ -255,10 +290,55 @@ def markdown(state):
     for g in state["gaps"]:
         lines.append(f"### {g['id']}: {g.get('title', '제목 미정')}")
         lines.extend(f"- {k}: {g.get(k, '미정')}" for k in ("claim_ids", "importance", "attempted_solutions", "why_unresolved", "strength", "uncertainty"))
+        comparison = g.get("literature_comparison")
+        if comparison:
+            columns = ["논문 ID·버전", *PAPER_COLUMNS.values(), "방법 근거", "결과 근거"]
+            lines += ["", "#### 핵심 논문 원문 비교", "", "| " + " | ".join(columns) + " |",
+                      "|" + "---|" * len(columns)]
+            for row in comparison["papers"]:
+                method, result_ref = row["method_evidence"], row["result_evidence"]
+                version = method.get("version_id", method["paper_id"])
+                read_version = evidence_version(method, state) or {}
+                locations = []
+                for ref in (method, result_ref):
+                    location = ref["location"]
+                    src = read_source(read_version, location)
+                    locations.append(f"{location} · {src.get('url') or src.get('local_file') or '미확인'}")
+                values = [f"{method['paper_id']} / {method['version']} / {version}",
+                          *(row[key] for key in PAPER_COLUMNS), *locations]
+                lines.append("| " + " | ".join(map(cell, values)) + " |")
+            lines.append("")
+            lines.extend(f"- {label}: {comparison[key]}" for key, label in COMPARISON_SUMMARY.items())
+        elif state.get("full_paper_workflow"):
+            lines.append("- 핵심 논문 원문 비교 미완료")
     lines += ["", "## 후보 비교", "", "점수는 게재 확률이 아닙니다. 조건부 후보를 실행 가능 후보로 집계하지 않습니다.", "",
-              "| 후보 | 상태 | 점수 / 5 | 사유 |", "|---|---|---|---|"]
+              "| 후보 | 상태 | 제안 점수 / 5 | 연구 방향 | 파일럿 판단 | 사유 |", "|---|---|---|---|---|---|"]
     for r in result:
-        lines.append(f"| {cell(r['id'])} | {r['status']} | {cell(r['score'])} | {cell('; '.join(r['reasons']))} |")
+        lines.append(f"| {cell(r['id'])} | {r['status']} | {cell(r['score'])} | {cell(r['direction_id'])} | {cell(r['pilot_status'])} | {cell('; '.join(r['reasons']))} |")
+    if any(r["direction_id"] for r in result):
+        lines += ["", "### 연구 방향과 변형 후보", ""]
+        qualified = {r["direction_id"] for r in result if r["direction_id"] and r["status"] == "passed"}
+        lines += [f"검증을 통과한 서로 다른 연구 방향: {len(qualified)}개", ""]
+        for c in state["candidates"]:
+            if c.get("direction"):
+                direction = c["direction"]
+                lines.append(f"- {c['id']} · {direction['id']} {direction['label']}: {direction['rationale']}")
+    if any(r["pilot_status"] for r in result):
+        lines += ["", "### 파일럿 결과와 추천 판단", ""]
+        for c in state["candidates"]:
+            pilot = pilot_decision(c)
+            if pilot is None:
+                continue
+            protocol = pilot["protocol"]
+            lines.append(f"- {c['id']} · {pilot['status']} · 계획 {protocol['id']} · {protocol['metric']}의 최소 개선 {protocol['minimum_delta']} ({protocol['direction']})")
+            lines.append(f"  - 기준선: {protocol['baseline']} / 데이터: {protocol['data_version']} / 통제: {protocol['controls']}")
+            if "result" in pilot:
+                run = pilot["result"]
+                src = run["source"]
+                lines.append(f"  - 실행: {run['run_id']} / 데이터: {run['data_version']} / 설정: {run['configuration']} / 근거: {src.get('url') or src.get('local_file')} · {src['location']}")
+                if run["status"] == "measured":
+                    lines.append(f"  - 실측: 기준선 {run['baseline_value']} / 후보 {run['candidate_value']}")
+                lines.append(f"  - 관찰 범위·한계: {run['notes']}")
     passed = sum(r["status"] == "passed" for r in result)
     if passed < 2:
         lines += ["", f"검증을 통과한 후보는 {passed}개입니다. 추천 수를 채우기 위해 후보를 추가하지 않습니다."]
@@ -383,8 +463,7 @@ def evidence_cards(state):
         for ref in claim.get('evidence', []):
             paper = next((p for p in state['papers'] if p['id'] == ref.get('paper_id')), {})
             version = evidence_version(ref, state) or {}
-            locations = [version.get('read_evidence', {})] + version.get('read_locations', [])
-            src = next((loc for loc in locations if isinstance(loc, dict) and loc.get('location') == ref.get('location')), version.get('source') or {})
+            src = read_source(version, ref.get('location'))
             lines += [f"- 문헌: {ref.get('paper_id')} / 버전: {ref.get('version', '미확인')} / 버전 ID: {ref.get('version_id', paper.get('id'))}",
                       f"  - 위치·범위: {ref.get('location')} / {ref.get('scope')}",
                       f"  - 원문: {src.get('url') or src.get('local_file') or '미확인'}",

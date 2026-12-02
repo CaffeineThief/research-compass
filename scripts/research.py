@@ -10,6 +10,7 @@ from researchlib.budget import reserve_search, record_search, search_coverage, r
 from researchlib.literature import merge_papers
 from researchlib.output import bibliography, markdown, validate, evidence_cards
 from researchlib.planning import pilot_estimate, week_checklist, resource_check
+from researchlib.pilot_review import record_pilot_review
 from researchlib.journals import recheck_journals
 from researchlib.search import run_search
 from researchlib.state import invalidate, load, new_state, reserve_agents, save, update_profile, validate_config
@@ -22,7 +23,8 @@ def parser():
     init.add_argument("directory")
     init.add_argument("--topic", required=True)
     init.add_argument("--test-data", action="store_true")
-    for name in ("search", "reserve-search", "record-search", "search-review", "import-papers", "profile", "config", "exclude", "invalidate", "reserve-agents", "validate", "evaluate", "export", "coverage", "journal-recheck", "review-candidate", "review-scope", "record-pilot", "pilot-estimate", "checklist"):
+    pilot_review_commands = ("record-pilot-protocol", "record-pilot-result")
+    for name in ("search", "reserve-search", "record-search", "search-review", "import-papers", "profile", "config", "exclude", "invalidate", "reserve-agents", "validate", "evaluate", "export", "coverage", "journal-recheck", "review-candidate", "review-scope", "record-pilot", "pilot-estimate", "checklist", *pilot_review_commands):
         cmd = sub.add_parser(name)
         cmd.add_argument("state", help="state.json 경로")
         if name in ("search", "reserve-search"):
@@ -51,9 +53,9 @@ def parser():
             cmd.add_argument("--format", choices=("md", "bib", "ris", "cards", "checklist", "all"), default="all")
         if name in ("validate", "export"):
             cmd.add_argument("--final", action="store_true", help="최종 보고서 준비 상태 검증")
-        if name in ("record-pilot", "pilot-estimate", "review-candidate", "review-scope"):
+        if name in ("record-pilot", "pilot-estimate", "review-candidate", "review-scope", *pilot_review_commands):
             cmd.add_argument("candidate_id")
-        if name in ("record-pilot", "review-candidate", "review-scope"):
+        if name in ("record-pilot", "review-candidate", "review-scope", *pilot_review_commands):
             cmd.add_argument("file", help="후보별 기록 JSON")
         if name == "checklist":
             cmd.add_argument("--candidate", required=True)
@@ -83,6 +85,9 @@ def main():
         result = record_scope_review(state, args.candidate_id, json.loads(Path(args.file).read_text(encoding="utf-8")))
     elif args.command == "review-candidate":
         result = record_review(state, args.candidate_id, json.loads(Path(args.file).read_text(encoding="utf-8")))
+    elif args.command in ("record-pilot-protocol", "record-pilot-result"):
+        payload = json.loads(Path(args.file).read_text(encoding="utf-8"))
+        result = record_pilot_review(state, args.candidate_id, payload, result=args.command == "record-pilot-result")
     elif args.command in ("record-pilot", "pilot-estimate"):
         candidate = next((c for c in state['candidates'] if c['id'] == args.candidate_id), None)
         if candidate is None:
