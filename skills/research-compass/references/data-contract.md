@@ -56,13 +56,13 @@ python3 "$SCRIPT" export ./research-run/state.json --format all
 }
 ```
 
-버전이 명시된 주장은 노벨티·근거 카드와 같은 버전 선택 및 위치·범위 검사로 검증한다. 대표 문헌이 초록 상태여도 인용한 다른 버전의 본문을 실제 열람했다면 그 버전을 검사한다. 버전명이 같고 ID가 다른 기록은 `version_id`로 지정한다. 같은 ID·버전명에 서로 다른 DOI가 연결되어 모호하면 각 버전의 ID를 정리해야 한다.
+버전이 명시된 주장은 노벨티·근거 카드와 같은 버전 선택 및 위치·범위 검사로 검증한다. 대표 기록이 초록 상태여도 인용한 다른 버전의 전문을 실제로 열람했다면 그 버전을 검사한다. 버전명이 같고 ID가 다른 기록은 `version_id`로 지정한다. 같은 ID·버전명에 서로 다른 DOI가 연결되어 모호하면 각 버전의 ID를 정리해야 한다.
 
 버전 정보가 전혀 없는 기존 주장은 일반 초안 검증에서 기존 접근 상태 검사를 유지한다. `version` 또는 `version_id`를 하나라도 지정하면 명시적 버전 검사를 적용하고, 최종 검증에는 버전·열람 위치·범위를 모두 기록해야 한다.
 
-`kind`: fact / author_claim / interpretation / hypothesis. `limitation_kind`는 해당 없으면 null, 아니면 author_acknowledged / empirically_confirmed / agent_inferred. 초록 근거는 `scope=abstract`만 허용한다. partial이면 실제 확인한 절에 한정해 `scope=partial`로 기록한다.
+`kind`: fact / author_claim / interpretation / hypothesis. `limitation_kind`는 해당 없으면 null, 아니면 author_acknowledged / empirically_confirmed / agent_inferred. 주장·후보 판단에는 초록을 제외한 열람 위치와 `scope=full_text`를 사용한다. 예전 세션의 `abstract`·`partial` 참조는 초안에서 전문 대조가 필요한 기록으로 남는다.
 
-충돌: id, claim_ids(2개 이상), summary, status(unresolved/resolved), resolution_evidence. 해소 근거 없이 resolved 금지.
+충돌: id, claim_ids(서로 충돌하는 주장 2개 이상), summary(쟁점), status(unresolved/resolved). resolved는 `resolution_evidence: {conclusion, claim_ids, evidence}`를 기록한다. 해소에 사용한 claim_ids는 결론을 바꾼 주장을 가리키며 각 전문 인용은 그 주장에 기록한 논문·버전·위치와 일치해야 한다. 미해결 상태는 verification_plan에 설명을 구분할 실험이나 확인 작업을 기록한다. 선택 후보가 conflict_ids로 지정하거나 연결 공백이 충돌 주장과 겹치면 최종 검증에 포함한다. 문장만 있는 과거 해소 기록은 초안에서 확인 과제로 표시한다.
 
 공백: id, title, claim_ids, importance, attempted_solutions, why_unresolved, strength, uncertainty. 관련 문헌은 주장 참조를 통해 추적한다.
 
@@ -75,13 +75,13 @@ id, title, paper_ids(활성 문헌), gap_ids(연구 공백 ID 배열), conflict_
 - 최종 선택 후보는 유효한 `gap_ids → claim_ids → evidence` 연결이 필요하다. 연결 부족 후보는 보완 과제를 포함한 초안으로 제공하고, 최종 추천 수에 포함하기 전 연결을 보완한다. 추천 후보가 없을 때는 `report.selected_candidate_ids=[]`, `no_candidate_reason`, `next_actions`로 결과를 기록할 수 있다.
 - gates 키: data, resources, falsifiable, baseline, ethics_rights. 각 값은 `{"status":"unknown","reason":"확인 과제","evidence":null}`로 시작한다. pass에는 reason과 유효 source가 필요하다.
 - scores 키: novelty, importance, relevance, feasibility, evaluation, reproducibility, venue_fit. 각 값은 `{"value":null,"reason":"미확인","uncertainty":"남은 불확실성","evidence":null}`. 값 범위 0~5; 근거가 충분하면 source를 기록한다.
-- novelty: contribution, status, search_ids, closest_paper_ids, comparison(문제·방법·가정·데이터·평가·기여 6축), uncertainty. `search_ids`는 별도의 성공한 branch=novelty 검색을 참조한다. status는 pending / distinct_within_scope / duplicate. 실패 검색만으로 검증 완료 불가.
+- novelty: contribution, status, search_ids, closest_paper_ids, comparison(문제·방법·가정·데이터·평가·기여 6축), uncertainty. `search_ids`는 같은 후보로 범위를 지정하고 결과를 검토한 성공한 branch=novelty 검색을 참조한다. status는 pending / distinct_within_scope / duplicate다. [범위 지정과 결과 검토](search-and-access.md#검색-가치와-종료-근거)를 따른다.
 - plan은 [output.md](output.md)의 23개 키. 문자열로 쓰고 근거 문헌 ID/URL을 포함한다.
 - `resource_plan`은 예상 연구 작업시간과 근거 또는 미산정 사유·측정 계획을 기록한다. 가용 시간은 `profile.resource_budget`에 관리한다. 조건별 파일럿 집계·실행 수 대조·입력 형식은 [실행 절차](workflow.md)의 2절을 따른다.
 
 ## 투고처
 
-저널과 학술대회 모두 기존 `journals` 배열에 기록한다. 공통 필드는 id, candidate_id, name(공식 저널명 또는 학술대회명), url(공식 페이지), category(journal/conference), recommendation_stage(preliminary/detailed), fit, related_papers(실제로 확인한 문헌 ID/링크), article_type, strengthening, language_format, data_code_ethics, uncertainty다. 저널에는 publisher, issn을, 학술대회에는 organizer, edition(회차 또는 연도), track을 추가한다.
+저널과 학술대회 모두 기존 `journals` 배열에 기록한다. 공통 필드는 id, candidate_id, name(공식 저널명 또는 학술대회명), url(공식 페이지), category(journal/conference), recommendation_stage(preliminary/detailed), fit, related_papers(전문 확인을 기록한 문헌 ID 배열), article_type, strengthening, language_format, data_code_ethics, uncertainty다. 저널에는 publisher, issn을, 학술대회에는 organizer, edition(회차 또는 연도), track을 추가한다.
 
 저널의 index, cost, schedule, metrics, guidelines와 학술대회의 guidelines, schedule, cost는 같은 검증 구조를 사용한다. 아래는 저널의 예다.
 
@@ -115,7 +115,7 @@ id, query, branch, provider, since, until, at, status(ok/failed), paper_ids, cou
 웹 검색마다 먼저 실행한다.
 
 ```sh
-python3 "$SCRIPT" reserve-search ./research-run/state.json --query '검색어' --branch novelty --provider web --limit 15
+python3 "$SCRIPT" reserve-search ./research-run/state.json --query '기흉 판독 라벨 비교' --branch novelty --candidate C1 --axis data --anchor '기흉' --provider web --limit 15
 ```
 
 반환된 id와 limit을 사용한다. 한 예약은 한 질의이며, 병렬 검색·배치 질의는 예약별로 순차 실행한다. limit은 남은 결과 예산으로 자동 축소된다. 예약 시 요청 1회가 사용된다. 미완료 예약이 있으면 다음 검색은 차단된다. 실행 중단 후 재개 시 해당 요청을 실제로 실행했는지 확인하고 응답 또는 취소 오류로 마감한다.
@@ -159,7 +159,7 @@ search-review의 relevant_paper_ids는 질의의 실제 채택·재사용 기록
 python3 "$SCRIPT" review-scope ./research-run/state.json C1 ./scope-review.json
 ```
 
-필드는 original_question, narrowed_question, reason, knowledge_gain(새 지식), decision_impact(결과가 바꿀 판단), scope_loss(잃는 범위와 원래 문제의 의미), alternative(더 넓은 문제를 유지할 대안), rationale, verdict, next_actions(문자열 배열), evidence(기존 문헌의 ID·버전·열람 위치·범위 참조 배열)다. verdict는 pending/retain/revise/discard다. pending은 앞의 두 질문·reason·비어 있지 않은 next_actions부터 작성하고 미확인 가치를 만들어 채우지 않는다. 완료 판정에는 모든 설명 필드를 기록하며 retain 축소안을 실제 채택하려면 읽은 본문 근거가 필요하다. full_paper_workflow=true에서는 전문 근거를 사용한다. 근거 배열의 형식은 기존 주장 참조와 같다.
+필드는 original_question, narrowed_question, reason, knowledge_gain(새 지식), decision_impact(결과가 바꿀 판단), scope_loss(잃는 범위와 원래 문제의 의미), alternative(더 넓은 문제를 유지할 대안), rationale, verdict, next_actions(문자열 배열), evidence(기존 문헌의 ID·버전·열람 위치·범위 참조 배열)다. verdict는 pending/retain/revise/discard다. pending은 앞의 두 질문·reason·비어 있지 않은 next_actions부터 작성하고 미확인 가치를 만들어 채우지 않는다. 완료 판정에는 모든 설명 필드를 기록하며 retain 축소안을 실제 채택하려면 전문 근거가 필요하다. 근거 배열의 형식은 기존 주장 참조와 같다.
 
 현재 plan.question이 narrowed_question인 경우 retain 판정과 본문 근거를 확인하며, 미완료·재설계·폐기 판정은 조건부와 최종 검증 오류로 처리한다. 현재 질문이 original_question이면 원래 질문을 유지한 것으로 읽고 축소안의 폐기 때문에 원래 후보를 자동 탈락시키지 않는다. 둘 다 아니면 검토 갱신이 필요하다. 비교 대상 질문을 문구 변경한 경우 검토 기록도 맞춰 갱신한다.
 
@@ -167,8 +167,12 @@ python3 "$SCRIPT" review-scope ./research-run/state.json C1 ./scope-review.json
 
 ### 전문 비교와 연구 방향
 
-새 세션은 full_paper_workflow=true로 시작한다. 기존 세션도 새 후보를 조사하거나 결론을 갱신할 때 이 값을 true로 설정하고 부족한 원문 근거를 보강한다. 저장된 이전 보고서를 다시 읽거나 내보낼 때는 기존 기록을 유지한다.
+새 세션은 full_paper_workflow=true로 시작한다. 이 값은 비교표와 연구 방향의 요구 여부에 쓰인다. 전문 인용 검증은 값이 없거나 false인 세션에도 적용한다. 기존 세션에서 연구를 갱신할 때는 이 값을 true로 설정하고 부족한 근거를 보강한다.
 
-후보 생성 전에 공백의 literature_comparison에 papers 배열과 comparability(직접 비교 가능한 범위), alternative_explanation(조건 차이와 대안 설명), open_question(남은 질문과 검증 방향)을 기록한다. 각 논문 행은 role, question, data_split, baseline, metric, result와 method_evidence, result_evidence를 갖는다. 두 근거는 기존 문헌 근거 형식을 사용하며 같은 논문의 같은 버전에서 실제 확인한 위치와 scope=full_text를 기록한다. 비실험 연구는 비교 기준·지표에 해당 여부와 이유를 나타낸다. 프리프린트와 출판본을 두 편으로 세지 않는다.
+후보 생성 전에 공백의 literature_comparison에 papers 배열과 comparability(직접 비교 가능한 범위), alternative_explanation(조건 차이와 대안 설명), open_question(남은 질문과 검증 방향)을 기록한다. 각 논문 행은 role(closest/follow_up/comparison/replication), question, data_split, baseline, metric, result, relevance(공백과의 관계), claim_ids, method_evidence, result_evidence를 갖는다. 방법과 결과는 같은 논문 버전의 열람 위치를 scope=full_text로 기록한다. claim_ids는 공백에 연결된 주장 중 하나 이상을 가리킨다. 각 주장의 증거에서 해당 행의 방법 또는 결과와 같은 버전·위치를 확인할 수 있어야 한다. 비실험 연구는 비교 기준·지표에 해당 여부와 이유를 적는다. 프리프린트와 출판본은 한 연구로 센다. 미완성 비교의 확인된 행과 부족 사유는 내보낼 수 있으며 선택 후보에 연결된 미완성 비교는 최종 검증에서 지적한다.
 
-후보의 direction은 {id, label, rationale} 객체다. 같은 기여를 검증하는 변형에는 같은 id를 일관되게 사용한다. 순위에는 모든 후보를 표시하고, 기본 요약은 방향마다 가장 높은 후보를 하나 고른다. 명시적인 최종 선택에도 방향별 대표 하나를 적용한다. CLI는 기록된 그룹을 사용하며 질문의 의미가 같은지는 원문과 가설을 대조한 검토자가 판단한다.
+`relationships`에 모든 비교 논문 쌍을 한 번씩 기록한다. 항목은 `{paper_ids, status, shared_items, basis, evidence}`다. 두 논문을 지정하고 status를 shared/independent/unknown 중에서 고른다. shared는 samples(원자료·표본), splits(분할), projects(과제) 중 확인한 공유 항목을 적는다. 그 외 shared_items는 빈 배열이다. 공유·독립 판단에는 비교에 사용한 버전의 전문 인용을 두 논문에서 모두 연결한다. unknown은 basis에 전문에서 확인 가능한 범위와 부족한 정보를 기록한다. 행의 replication은 연구 역할이며 독립성은 쌍별 관계에서 확인한다.
+
+후보의 `comparison_basis`에는 각 gap_id를 키로 `{question, open_question, rationale}`을 기록한다. question은 후보의 plan.question, open_question은 공백의 원문 비교에서 남은 질문이다. rationale에는 둘 사이의 연결과 제안한 검증이 밝힐 내용을 적는다. 질문이 변경되면 이유와 함께 링크를 갱신한다.
+
+후보의 direction은 {id, label, rationale} 객체다. 같은 기여를 검증하는 변형에는 같은 id를 사용한다. CLI는 대소문자·유니코드 표기·공백을 정리한 ID가 같거나, 방향을 지정한 후보들의 연구 질문과 기대 기여 문구가 모두 같으면 한 방향으로 처리한다. 같은 의미의 질문을 다르게 쓴 경우는 원문과 가설을 대조해 방향을 지정한다. 순위에는 모든 후보를 표시하고 기본 요약과 최종 선택은 방향마다 대표 하나를 사용한다.

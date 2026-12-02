@@ -146,12 +146,11 @@ def validate_claims(state):
             elif paper["access"] == "abstract_only" and evidence.get("scope") != "abstract":
                 errors.append(f"claim {cid}: 초록 밖의 세부 방법/한계를 주장할 수 없음")
     for conflict in state["conflicts"]:
-        if len(conflict.get("claim_ids", [])) < 2 or set(conflict.get("claim_ids", [])) - ids:
+        refs = conflict.get("claim_ids", [])
+        if not valid_id_list(refs) or len(refs) < 2 or set(refs) - ids:
             errors.append(f"conflict {conflict.get('id')}: 대조할 주장 참조 필요")
         if conflict.get("status") not in ("unresolved", "resolved"):
             errors.append("충돌 상태 필요")
-        if conflict.get("status") == "resolved" and not conflict.get("resolution_evidence"):
-            errors.append("충돌 해소 근거 필요")
     return errors
 
 
@@ -172,7 +171,11 @@ def evidence_version(evidence, state):
     return version
 
 
-def evidence_errors(evidence, state, excerpt=False):
+def citation_key(ref):
+    return ref.get("paper_id"), ref.get("version"), ref.get("version_id", ref.get("paper_id")), ref.get("location")
+
+
+def evidence_errors(evidence, state, excerpt=False, *, full_text=False):
     """Match a citation to a recorded version and a location actually read."""
     version = evidence_version(evidence, state)
     if version is None:
@@ -186,8 +189,89 @@ def evidence_errors(evidence, state, excerpt=False):
     if scope == "abstract" and version.get("abstract"):
         locations += [{"location": "abstract"}]
     errors = []
+    location = evidence.get("location")
+    if full_text and (scope != "full_text" or (
+            isinstance(location, str) and re.match(r"^(?:abstract|초록)(?:\b|\s|:)", location.strip(), re.I))):
+        errors.append("초록을 제외한 전문 근거 필요")
     if not evidence.get("location") or not any(isinstance(loc, dict) and loc.get("location") == evidence["location"] for loc in locations):
         errors.append("실제 열람 위치(read_evidence/read_locations)와 대조 필요")
     if excerpt and (not isinstance(evidence.get("excerpt"), str) or not evidence["excerpt"].strip()):
         errors.append("수동 대조용 짧은 발췌 필요")
     return errors
+
+
+def claim_full_text_errors(claim, state, *, excerpt=False):
+    return [error for ref in claim.get("evidence", [])
+            for error in evidence_errors(ref, state, excerpt=excerpt, full_text=True)]
+
+
+def candidate_conflicts(candidate, state):
+    ids = candidate.get("conflict_ids", [])
+    ids = set(ids) if valid_id_list(ids) else set()
+    gaps = candidate.get("gap_ids", [])
+    gaps = set(gaps) if valid_id_list(gaps) else set()
+    claims = {cid for gap in state["gaps"] if gap["id"] in gaps and valid_id_list(gap.get("claim_ids"))
+              for cid in gap["claim_ids"]}
+    return [conflict for conflict in state["conflicts"]
+            if conflict["id"] in ids or (valid_id_list(conflict.get("claim_ids")) and claims.intersection(conflict["claim_ids"]))]
+
+
+def conflict_resolution_errors(conflict, state):
+    resolution = conflict.get("resolution_evidence")
+    if (not isinstance(conflict.get("summary"), str) or not conflict["summary"].strip()
+            or not isinstance(resolution, dict)
+            or not isinstance(resolution.get("conclusion"), str) or not resolution["conclusion"].strip()
+            or not valid_id_list(resolution.get("claim_ids")) or not resolution["claim_ids"]
+            or not isinstance(resolution.get("evidence"), list) or not resolution["evidence"]):
+        return ["쟁점·해소 결론·근거 주장과 전문 인용 필요"]
+    refs = resolution["evidence"]
+    errors = [issue for ref in refs for issue in evidence_errors(ref, state, full_text=True)]
+    if errors:
+        return errors
+    claims = {claim["id"]: claim for claim in state["claims"]}
+    cited = [citation_key(ref) for ref in refs]
+    matched = []
+    for cid in resolution["claim_ids"]:
+        claim_refs = claims.get(cid, {}).get("evidence", [])
+        links = [citation_key(ref) for ref in claim_refs
+                 if not evidence_errors(ref, state, full_text=True) and citation_key(ref) in cited]
+        if not links:
+            errors.append(f"주장 {cid}: 해소 근거와 같은 전문 버전·열람 위치 필요")
+        matched.extend(links)
+    if any(ref not in matched for ref in cited):
+        errors.append("해소에 인용한 각 전문 위치를 근거 주장에 연결해야 함")
+    return errors
+
+
+def candidate_conflict_errors(candidate, state, *, final=False):
+    ids = candidate.get("conflict_ids", [])
+    if not valid_id_list(ids):
+        return ["conflict_ids: 고유한 충돌 ID 배열 필요"]
+    linked = candidate_conflicts(candidate, state)
+    missing = set(ids) - {conflict["id"] for conflict in linked}
+    errors = [f"충돌 {cid}: 기록 없음" for cid in sorted(missing)]
+    for conflict in linked:
+        if conflict.get("status") == "resolved":
+            issues = conflict_resolution_errors(conflict, state)
+        else:
+            summary = conflict.get("summary")
+            plan = conflict.get("verification_plan")
+            complete = all(isinstance(value, str) and value.strip() for value in (summary, plan))
+            issues = []
+            if not complete:
+                issues.append("미해결: 쟁점과 구분 실험·검증 계획 필요")
+            elif not final:
+                issues.append("미해결: 검증 계획 참조")
+        errors.extend(f"충돌 {conflict['id']}: {issue}" for issue in issues)
+    return errors
+
+
+def full_text_versions(paper):
+    if paper.get("excluded"):
+        return []
+    return [version for version in [paper] + paper.get("versions", [])
+            if version.get("access") == "full_text" and source_ok(version.get("read_evidence"))]
+
+
+def full_text_paper_ids(state):
+    return {paper["id"] for paper in state["papers"] if full_text_versions(paper)}

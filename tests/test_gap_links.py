@@ -122,13 +122,14 @@ class GapLinkTests(unittest.TestCase):
         self.assertEqual(validate(s, final=True), [])
         self.assertEqual(next(r for r in rank(s) if r['id'] == 'TEST-LEGACY')['status'], 'conditional')
 
-    def test_gap_claim_can_reference_an_actual_abstract(self):
+    def test_abstract_is_discovery_material_only(self):
         s = complete()
         s['papers'].append(paper('TEST-ABSTRACT', access='abstract_only'))
         ref = s['claims'][0]['evidence'][0]
         ref.update(paper_id='TEST-ABSTRACT', scope='abstract', location='abstract')
-        self.assertEqual(validate(s, final=True), [])
-        self.assertEqual(rank(s)[0]['status'], 'passed')
+        self.assertEqual(validate(s), [])
+        self.assertTrue(any('전문' in issue for issue in validate(s, final=True)))
+        self.assertEqual(rank(s)[0]['status'], 'conditional')
 
     def test_cli_final_rejects_unlinked_draft_and_accepts_linked_plan(self):
         with tempfile.TemporaryDirectory(prefix='rc02-cli-') as td:

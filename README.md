@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#installation">Installation</a> · <a href="#usage">Usage</a> · <a href="#output-files">Output files</a> · <a href="README.ko.md">한국어</a> · v1.0.3
+  <a href="#installation">Installation</a> · <a href="#usage">Usage</a> · <a href="#output-files">Output files</a> · <a href="README.ko.md">한국어</a> · v1.0.4
 </p>
 
 ---
@@ -41,7 +41,7 @@ Compare each candidate with prior work and propose a first-week pilot.
 Name the journals and conferences that fit, explain why, and save the results in a session folder.
 ```
 
-Full-text review and venue verification require access to the source papers and official pages. Unavailable information is marked as unverified.
+Literature-based judgments require access to the full papers. The report identifies papers that still need full-text review. Venue details are checked against official pages.
 
 ## Output files
 
@@ -59,7 +59,7 @@ The [workflow guide](skills/research-compass/references/workflow.md) covers pilo
 
 Candidates go through screening before detailed review, with a summary linked to sources and progress tracked for each candidate. Plans connect the problem and research question to meaningful effects, independent samples, measured resources, and submission deadlines with time zones and writing time.
 
-Version 1.0.3 adds a value review before narrowing a research question. It compares the knowledge gained, decisions affected, scope lost, and broader alternatives; unresolved narrowing cannot be finalized. The regression suite contains 140 tests.
+Version 1.0.4 ties research questions and conflict resolutions to full-text evidence, records overlap between studies, scopes novelty searches to each candidate, and checks pilot runs against their preregistered conditions.
 
 All ten improvements and their checks are recorded in the [improvement plan](docs/IMPROVEMENT_PLAN.md), in Korean. The [offline comparison](docs/benchmarks/rc07-review-depth.json) uses synthetic inputs; it does not measure real literature-search quality or LLM costs.
 

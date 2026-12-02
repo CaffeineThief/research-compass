@@ -2,10 +2,48 @@
 import copy
 import hashlib
 import json
+import re
 import uuid
 
 from .state import now
-from .literature import doi_key, valid_id_list
+from .literature import doi_key, full_text_paper_ids, valid_id_list
+from .synthesis import normalized
+
+NOVELTY_AXES = ("problem", "method", "assumptions", "data", "evaluation", "contribution")
+
+
+def novelty_scope_errors(entry, candidate):
+    scope = entry.get("novelty_scope")
+    if (not isinstance(scope, dict) or scope.get("candidate_id") != candidate["id"]
+            or entry.get("branch") != "novelty"):
+        return ["검색 요청에 이 후보의 노벨티 범위를 등록해야 함"]
+    axes, anchors = scope.get("axes"), scope.get("anchors")
+    if not valid_id_list(axes) or not axes or set(axes) - set(NOVELTY_AXES) or not valid_id_list(anchors) or not anchors:
+        return ["검색 비교축과 후보·질의에 공통으로 나오는 핵심어 필요"]
+    plan = candidate.get("plan") or {}
+    basis = [candidate.get("title"), plan.get("problem"), plan.get("question"),
+             plan.get("method"), (candidate.get("novelty") or {}).get("contribution")]
+    query = normalized(entry.get("query"))
+    for anchor in anchors:
+        term = normalized(anchor)
+        pattern = r"(?<!\w)" + re.escape(term) + r"(?!\w)"
+        if not re.search(r"\w", term) or not re.search(pattern, query) or not any(
+                re.search(pattern, normalized(value)) for value in basis):
+            return [f"핵심어 {anchor}: 후보와 실제 질의에 공통으로 나타나야 함"]
+    return []
+
+
+def registered_scope(state, query, branch, candidate_id, axes, anchors):
+    if candidate_id is None and not axes and not anchors:
+        return {}
+    candidate = next((c for c in state["candidates"] if c["id"] == candidate_id), None)
+    if candidate is None:
+        raise ValueError("검색 범위에 실제 후보 ID를 지정하세요.")
+    scope = {"candidate_id": candidate_id, "axes": axes, "anchors": anchors}
+    issues = novelty_scope_errors({"query": query, "branch": branch, "novelty_scope": scope}, candidate)
+    if issues:
+        raise ValueError(issues[0])
+    return {"novelty_scope": scope}
 
 
 def remaining_results(state):
@@ -31,11 +69,12 @@ def admit_results(state, results, limit):
     return accepted
 
 
-def reserve_search(state, query, branch, provider, limit):
+def reserve_search(state, query, branch, provider, limit, *, candidate_id=None, axes=None, anchors=None):
     if not query.strip() or not provider.strip() or branch not in ("recent", "foundational", "validation", "novelty"):
         raise ValueError("검색어, 제공처, 유효한 탐색 갈래가 필요합니다.")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("검색당 결과 수는 1~100입니다.")
+    scope = registered_scope(state, query, branch, candidate_id, axes, anchors)
     check_search_budget(state)
     allocation = search_coverage(state)["branches"][branch]
     entry = {
@@ -43,7 +82,7 @@ def reserve_search(state, query, branch, provider, limit):
         "provider": provider, "limit": min(limit, remaining_results(state)),
         "at": now(), "status": "pending", "test_data": state["test_data"],
         "count": 0, "paper_ids": [], "cache_hit": False,
-        "request_count": 1, "admitted_count": 0, "reused_count": 0
+        "request_count": 1, "admitted_count": 0, "reused_count": 0, **scope
     }
     entry["allocation_advice"] = allocation
     state["usage"]["requests"] += 1
@@ -97,26 +136,57 @@ def paper_identities(state):
     return identities
 
 
-def query_papers(entry, identities):
+def result_matches(entry, identities):
     records = entry.get("results")
     if records is None:
         records = [{"paper_id": pid} for pid in entry.get("paper_ids", [])]
-        unknown = "paper_ids" not in entry
+        complete = "paper_ids" in entry
     else:
-        unknown = False
+        complete = True
     if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
         raise ValueError("search.results: 결과 객체 배열 필요")
-    unknown |= entry.get("count", len(records)) != len(records)
-    linked = set()
+    complete &= entry.get("count", len(records)) == len(records)
+    matched = []
     for record in records:
         matches = set()
         for key in ("paper_id", "id", "doi", "url"):
             matches.update(identities.get(identity_key(record.get(key)), set()))
-        if len(matches) == 1:
-            linked.update(matches)
-        else:
-            unknown = True
-    return linked, unknown
+        matched.append(matches)
+    return matched, complete
+
+
+def query_papers(entry, identities):
+    matches, complete = result_matches(entry, identities)
+    return set().union(*(ids for ids in matches if len(ids) == 1)), not complete or any(len(ids) != 1 for ids in matches)
+
+
+def novelty_review_errors(entry, state):
+    review = entry.get("review")
+    try:
+        validate_review(review)
+        matches, complete = result_matches(entry, paper_identities(state))
+    except ValueError as exc:
+        return [str(exc)]
+    if review.get("reviewed_query") != entry.get("query"):
+        return ["실제 실행한 질의에 대응하는 검색 검토 필요"]
+    exclusions = review.get("excluded_results")
+    if not isinstance(exclusions, dict) or any(not isinstance(reason, str) or not reason.strip() for reason in exclusions.values()):
+        return ["제외 결과의 순번과 제외 사유를 기록해야 함"]
+    relevant = set(review["relevant_paper_ids"])
+    linked = set()
+    for i, ids in enumerate(matches, 1):
+        if len(ids) == 1:
+            linked.update(ids)
+        included = len(ids) == 1 and ids <= relevant
+        if included == (str(i) in exclusions):
+            return [f"결과 {i}: 전문 검토 문헌 또는 제외 사유 중 하나 필요"]
+    if not complete or set(exclusions) - {str(i) for i in range(1, len(matches) + 1)} or relevant - linked:
+        return ["검색에서 실제 채택한 결과·문헌과 검토 기록을 대조해야 함"]
+    if relevant - full_text_paper_ids(state):
+        return ["관련 문헌의 전문 확인 기록 필요"]
+    if not matches and not review["unresolved_questions"]:
+        return ["0건 검색의 미확인 범위를 기록해야 함"]
+    return []
 
 
 def review_search(state, search_id, review):
@@ -132,7 +202,13 @@ def review_search(state, search_id, review):
         if len(matches) != 1 or not matches <= linked:
             raise ValueError("검색 검토: 해당 질의의 채택·재사용 결과에 연결된 문헌 ID만 허용합니다.")
         canonical.extend(matches - set(canonical))
-    entry["review"] = {**copy.deepcopy(review), "relevant_paper_ids": canonical}
+    checked = {**copy.deepcopy(review), "relevant_paper_ids": canonical}
+    if entry.get("status") == "ok" and "novelty_scope" in entry:
+        checked["reviewed_query"] = entry.get("query")
+        errors = novelty_review_errors({**entry, "review": checked}, state)
+        if errors:
+            raise ValueError(errors[0])
+    entry["review"] = checked
     return entry
 
 
@@ -229,6 +305,9 @@ def search_coverage(state):
         link_status = "unknown" if unknown else "unlinked_review" if unlinked else "linked"
         counted = review is not None and not unlinked and not unknown
         queries.append({"id": entry["id"], "query": entry.get("query"), **accounting(entry),
+                        **({"novelty_scope": entry["novelty_scope"],
+                            "excluded_results": review.get("excluded_results") if review else None}
+                           if "novelty_scope" in entry else {}),
                         "result_paper_ids": sorted(linked), "result_link_status": link_status,
                         "new_relevant": len(relevant - relevant_seen) if counted else None,
                         "action": review.get("action") if review else "review_needed",

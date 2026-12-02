@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from researchlib.evaluation import rank, record_review, record_scope_review
-from researchlib.budget import reserve_search, record_search, search_coverage, review_search
+from researchlib.budget import NOVELTY_AXES, reserve_search, record_search, search_coverage, review_search
 from researchlib.literature import merge_papers
 from researchlib.output import bibliography, markdown, validate, evidence_cards
 from researchlib.planning import pilot_estimate, week_checklist, resource_check
@@ -35,6 +35,9 @@ def parser():
             cmd.add_argument("--since")
             cmd.add_argument("--until")
             cmd.add_argument("--refresh", action="store_true")
+            cmd.add_argument("--candidate", help="노벨티 재검색 대상 후보 ID")
+            cmd.add_argument("--axis", choices=NOVELTY_AXES, action="append")
+            cmd.add_argument("--anchor", action="append", help="후보와 질의에 공통으로 쓰인 핵심어")
         if name in ("record-search", "search-review"):
             cmd.add_argument("search_id")
             cmd.add_argument("file")
@@ -108,9 +111,12 @@ def main():
             dest.write_text(content, encoding="utf-8")
             result = {"file": str(dest.resolve()), "candidate_id": args.candidate}
     elif args.command == "search":
-        result = run_search(state, path.parent / "cache", args.query, args.branch, args.provider, args.limit, args.since, args.until, args.refresh)
+        result = run_search(state, path.parent / "cache", args.query, args.branch, args.provider, args.limit,
+                            args.since, args.until, args.refresh, candidate_id=args.candidate,
+                            axes=args.axis, anchors=args.anchor)
     elif args.command == "reserve-search":
-        result = reserve_search(state, args.query, args.branch, args.provider, args.limit)
+        result = reserve_search(state, args.query, args.branch, args.provider, args.limit,
+                                candidate_id=args.candidate, axes=args.axis, anchors=args.anchor)
         result.update(since=args.since, until=args.until)
     elif args.command == "search-review":
         result = review_search(state, args.search_id, json.loads(Path(args.file).read_text(encoding="utf-8")))

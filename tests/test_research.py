@@ -42,6 +42,18 @@ def candidate():
                         "comparison": {key: {"difference": "Synthetic difference", "evidence": [{"paper_id": "TEST-P1", "version": "preprint", "scope": "full_text", "location": source()["location"]}]} for key in AXES}, "uncertainty": "Fixture scope only"}}
 
 
+def add_scoped_search(state, candidate, search_id=None):
+    query = "TEST ONLY comparator"
+    entry = {"id": search_id or f"TEST-S-{candidate['id']}", "branch": "novelty", "status": "ok",
+             "query": query, "results": [], "count": 0,
+             "novelty_scope": {"candidate_id": candidate["id"], "axes": ["problem"], "anchors": ["TEST ONLY"]},
+             "review": {"action": "stop", "reason": "TEST zero admitted results", "reviewed_query": query,
+                        "unresolved_questions": ["TEST literature outside this query"],
+                        "relevant_paper_ids": [], "excluded_results": {}}}
+    state["search_log"].append(entry)
+    candidate["novelty"]["search_ids"] = [entry["id"]]
+
+
 def state():
     s = new_state("TEST ONLY — research", True)
     s.pop("full_paper_workflow")  # This shared fixture represents an existing session.
@@ -54,8 +66,8 @@ def state():
                     "evidence": [{"paper_id": "TEST-P1", "version": "preprint", "scope": "full_text",
                                   "location": source()["location"], "excerpt": "Synthetic short excerpt."}]}]
     s["gaps"] = [{"id": "TEST-G1", "title": "TEST ONLY — Gap", "claim_ids": ["TEST-CL1"]}]
-    s["search_log"] = [{"id": "TEST-S1", "branch": "novelty", "status": "ok", "query": "TEST ONLY"}]
     s["candidates"] = [candidate()]
+    add_scoped_search(s, s["candidates"][0], "TEST-S1")
     return s
 
 

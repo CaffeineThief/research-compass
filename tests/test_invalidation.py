@@ -1,6 +1,7 @@
 import copy
 import unittest
 from test_workflow import complete
+from test_research import add_scoped_search
 from researchlib.state import invalidate, update_profile, progress_stages
 from researchlib.evaluation import rank
 from researchlib.output import validate
@@ -10,6 +11,7 @@ class InvalidationTests(unittest.TestCase):
         s = complete()
         other = copy.deepcopy(s['candidates'][0]); other['id'] = 'TEST-C2'
         s['candidates'].append(other)
+        add_scoped_search(s, other)
         invalidate(s, 'evaluation', 'TEST pilot', ['TEST-C2'])
         results = {r['id']: r['status'] for r in rank(s)}
         self.assertEqual(results, {'TEST-C1': 'passed', 'TEST-C2': 'conditional'})

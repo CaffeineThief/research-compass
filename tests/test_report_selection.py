@@ -1,6 +1,7 @@
 import copy
 import unittest
 from test_workflow import complete
+from test_research import add_scoped_search
 from researchlib.output import markdown, validate
 from researchlib.planning import week_checklist
 
@@ -8,6 +9,8 @@ class ReportSelectionTests(unittest.TestCase):
     def test_six_explicit_candidates_preserve_order_and_state(self):
         s = complete(); base = s['candidates'][0]
         s['candidates'] = [{**copy.deepcopy(base), 'id': f'TEST-C{i}'} for i in range(1, 7)]
+        for candidate in s['candidates'][1:]:
+            add_scoped_search(s, candidate)
         s['report']['selected_candidate_ids'] = [c['id'] for c in reversed(s['candidates'])]
         before = copy.deepcopy(s)
         self.assertEqual(validate(s, final=True), [])

@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .state import invalidate, now, save
-from .budget import admit_results, check_search_budget, remaining_results, search_coverage
+from .budget import admit_results, check_search_budget, registered_scope, remaining_results, search_coverage
 from .literature import merge_papers
 
 
@@ -65,7 +65,8 @@ class Crossref:
 PROVIDERS = {"crossref": Crossref}
 
 
-def run_search(state, cache_dir, query, branch, provider="crossref", limit=10, since=None, until=None, refresh=False):
+def run_search(state, cache_dir, query, branch, provider="crossref", limit=10, since=None, until=None, refresh=False,
+               *, candidate_id=None, axes=None, anchors=None):
     if branch not in ("recent", "foundational", "validation", "novelty") or not query.strip():
         raise ValueError("검색어와 유효한 탐색 갈래가 필요합니다.")
     for value in (since, until):
@@ -80,13 +81,14 @@ def run_search(state, cache_dir, query, branch, provider="crossref", limit=10, s
         raise ValueError("검색당 결과 수는 1~100입니다.")
     if provider not in PROVIDERS:
         raise ValueError("지원되지 않는 provider; 호스트 검색 결과는 import-papers로 가져오세요.")
+    scope = registered_scope(state, query, branch, candidate_id, axes, anchors)
     adapter = PROVIDERS[provider]()
     key = hashlib.sha256(json.dumps([provider, query, limit, since, until]).encode()).hexdigest()
     cache_file = Path(cache_dir) / (key + ".json")
     entry = {"id": "search-" + str(len(state["search_log"]) + 1), "query": query,
              "branch": branch, "provider": provider, "since": since, "until": until,
              "limit": limit, "at": now(), "test_data": False, "cache_hit": False,
-             "request_count": 0, "admitted_count": 0, "reused_count": 0}
+             "request_count": 0, "admitted_count": 0, "reused_count": 0, **scope}
     start = time.monotonic()
     try:
         cached = None

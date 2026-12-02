@@ -53,6 +53,8 @@ class SearchLinkTests(unittest.TestCase):
 
     def test_legacy_unlinked_reviews_stay_unknown_and_unchanged(self):
         s = complete(); s['search_log'][0]['review'] = review(['TEST-P1'])
+        s['search_log'][0].pop('results')
+        s['search_log'][0].pop('novelty_scope')
         before = copy.deepcopy(s)
         item = search_coverage(s)['queries'][0]
         self.assertIsNone(item['new_relevant'])

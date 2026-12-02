@@ -42,6 +42,10 @@
 
 각 질의 결과를 검토한 뒤 `search-review <state> <search_id> <review.json>`을 실행한다. 형식은 `{"action":"continue","reason":"가장 가까운 비교 연구 미확인","unresolved_questions":["동일 데이터·연산 조건 비교가 있는가?"],"relevant_paper_ids":["실제로 가져온 문헌 ID"]}`다. 종료도 action=stop으로 남은 질문과 이유를 적는다. 관련성 판단은 원문 검토자의 기록이며 자동 추정하지 않는다. coverage의 질의별 new_relevant는 이전 질의의 관련 문헌 ID와 중복되지 않는 수다. 신규 결과 0건, 반복 결과, 예산 소진만으로 노벨티를 확정하지 않는다. 남은 질문의 중요도와 관련 근거의 증가를 보고 다음 갈래·질의를 선택한다.
 
+후보별 노벨티 검색은 `search` 또는 `reserve-search` 실행 전에 `--branch novelty --candidate C1 --axis method --anchor '후보와 질의에 공통인 핵심 용어'`를 지정한다. --axis와 --anchor는 반복할 수 있다. 문제·방법·가정·데이터·평가·기여에 해당하는 CLI 값은 problem/method/assumptions/data/evaluation/contribution이다. 핵심 용어는 후보의 제목·문제·질문·방법·기여와 실제 질의에 모두 나타나야 한다. 일반적인 분야명 대신 비교를 겨냥한 용어를 고르고 동의어·번역어도 질의에 포함한다.
+
+범위를 지정한 검색의 리뷰에는 `excluded_results` 객체를 추가한다. 채택 순서(1부터 시작)를 키로 전문 미확보, 중복 등 제외 근거를 적는다. 예를 들어 `{"2":"전문 미확보. 비교 가능한 범위를 확인하지 못함"}`이다. 채택 결과마다 확인한 전문 문헌 ID 또는 제외 사유를 기록한다. 0건이면 두 결과 필드는 비우고 `unresolved_questions`에 남은 탐색 범위를 쓴다. 이전에 범위를 지정하지 않은 검색은 탐색 기록으로 재사용하고 최종 노벨티 확인에는 후보별 검색을 추가한다.
+
 검색 리뷰 전에 채택 결과를 문헌 형식으로 정규화해 import-papers로 가져온다. relevant_paper_ids는 해당 질의의 results 또는 캐시 paper_ids에 실제로 연결되는 문헌만 허용한다. DOI URL·문헌 별칭·버전 ID는 대표 문헌 ID로 정규화하며, URL만 있는 호스트 결과는 문헌의 url 또는 확인한 aliases에 원래 결과 URL을 보존한다. 관계를 확인하지 않고 별칭을 추가하지 않는다. 결과가 0건이면 기존 세션의 다른 논문을 그 질의의 신규 관련 문헌으로 넣을 수 없다.
 
 coverage의 result_paper_ids는 연결된 대표 문헌 ID이고 result_link_status는 linked/unknown/unlinked_review다. 과거 기록에 식별자가 없거나 연결이 모호하면 new_relevant=null로 남긴다. 연결되지 않은 과거 리뷰를 읽기 위해 원본 이력을 지우거나 고쳐 쓰지 않는다. 대표 ID 병합 후에도 실제 결과 연결과 확인 가능한 리뷰만으로 신규 관련 수를 계산하며, 재사용은 이전에 확인한 관련 문헌을 새 문헌으로 세지 않는다.

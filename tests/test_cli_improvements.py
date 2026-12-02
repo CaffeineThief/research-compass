@@ -25,11 +25,12 @@ class ImprovedCliTests(unittest.TestCase):
             run('validate', path, '--final', code=2)
             review = payload('review.json', {'stage': 'detailed', 'reason': 'TEST comparison checked', 'next_actions': []})
             run('review-candidate', path, 'TEST-C1', review)
-            reservation = run('reserve-search', path, '--query', 'TEST comparator', '--branch', 'novelty', '--limit', 1)
+            reservation = run('reserve-search', path, '--query', 'TEST ONLY comparator', '--branch', 'novelty', '--limit', 1,
+                              '--candidate', 'TEST-C1', '--axis', 'problem', '--anchor', 'TEST ONLY')
             response = payload('response.json', {'results': [{'paper_id': 'TEST-P1'}]})
             run('record-search', path, reservation['id'], response)
             run('record-search', path, reservation['id'], response)
-            decision = payload('decision.json', {'action': 'stop', 'reason': 'TEST scoped comparison sufficient; limits remain', 'unresolved_questions': ['TEST out-of-scope populations'], 'relevant_paper_ids': ['TEST-P1']})
+            decision = payload('decision.json', {'action': 'stop', 'reason': 'TEST scoped comparison sufficient; limits remain', 'unresolved_questions': ['TEST out-of-scope populations'], 'relevant_paper_ids': ['TEST-P1'], 'excluded_results': {}})
             run('search-review', path, reservation['id'], decision)
             coverage = run('coverage', path)
             self.assertEqual(coverage['queries'][-1]['admitted'], 1)
@@ -39,6 +40,7 @@ class ImprovedCliTests(unittest.TestCase):
             self.assertEqual(updated['stages']['evaluation'], 'complete')
             self.assertEqual(updated['candidates'][0]['stages']['evaluation'], 'stale')
             updated['candidates'][0]['stages'] = dict.fromkeys(updated['stages'], 'complete')
+            updated['candidates'][0]['novelty']['search_ids'] = [reservation['id']]
             save(path, updated)
             before = path.read_bytes()
             run('validate', path, '--final')

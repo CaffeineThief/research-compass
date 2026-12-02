@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from test_research import ROOT
+from test_research import ROOT, add_scoped_search
 from test_workflow import complete
 from researchlib.output import validate, markdown
 from researchlib.evaluation import rank
@@ -85,6 +85,7 @@ class ScopeReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td)/'state.json'; payload = Path(td)/'scope.json'
             s = complete(); other = copy.deepcopy(s['candidates'][0]); other['id'] = 'TEST-C2'; s['candidates'].append(other)
+            add_scoped_search(s, other)
             save(path, s); review = scope_review(s, 'pending'); save(payload, review)
             command = [sys.executable, str(ROOT/'scripts/research.py'), 'review-scope', str(path), 'TEST-C1', str(payload)]
             for _ in range(2):

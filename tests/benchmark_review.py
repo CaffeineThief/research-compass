@@ -5,7 +5,7 @@ import json
 import time
 from pathlib import Path
 from test_workflow import complete
-from researchlib.budget import reserve_search, record_search
+from researchlib.budget import reserve_search, record_search, review_search
 from researchlib.evaluation import evaluate, record_review
 from researchlib.output import validate
 
@@ -31,8 +31,12 @@ def benchmark():
                     record_review(s, c['id'], {'stage': 'hold', 'reason': 'TEST failed access gate', 'main_blocker': 'TEST dataset unavailable', 'next_actions': ['TEST reopen if access changes']})
                     continue
                 record_review(s, c['id'], {'stage': 'detailed', 'reason': 'TEST gates support further review', 'next_actions': []})
-            entry = reserve_search(s, 'TEST nearest study ' + c['id'], 'novelty', 'offline-fixture', 1)
+            entry = reserve_search(s, 'TEST ONLY nearest study ' + c['id'], 'novelty', 'offline-fixture', 1,
+                                   candidate_id=c['id'], axes=['problem'], anchors=['TEST ONLY'])
             record_search(s, entry['id'], {'results': [{'paper_id': 'TEST-P1'}]})
+            review_search(s, entry['id'], {'action': 'stop', 'reason': 'TEST reviewed',
+                                           'unresolved_questions': [], 'relevant_paper_ids': ['TEST-P1'],
+                                           'excluded_results': {}})
             c['novelty']['search_ids'] = [entry['id']]
             c['stages'] = dict.fromkeys(s['stages'], 'complete')
             detailed.append(c['id'])

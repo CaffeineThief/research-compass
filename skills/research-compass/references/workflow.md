@@ -9,12 +9,12 @@
 - paper_id: 활성 문헌 대표 ID.
 - version: 실제 읽은 버전명. 대표 문헌과 다른 버전이면 `version_id`도 기록한다. `papers[].versions`에 저장된 ID와 일치해야 한다. 주장·노벨티·근거 카드는 이 버전을 공통 기준으로 검사한다. 과거의 동일 ID·버전 스냅샷에 나뉜 열람 위치도 함께 확인한다.
 - location: 실제 읽은 절·페이지·표. 동일 버전을 다시 가져오면 추가 열람 위치를 병합하며 다른 버전의 위치는 해당 버전에 연결한다. `read_evidence.location` 또는 `read_locations[].location`과 정확히 일치시킨다. read_locations는 공통 source 객체의 배열이며, 실제 원문을 확인한 뒤 추가한다.
-- scope: abstract / partial / full_text. 읽은 범위보다 넓게 설정하지 않는다. 초록은 location=abstract도 허용한다.
+- scope: 논문에 근거한 판단에는 full_text와 초록을 제외한 실제 열람 위치가 필요하다. 일부 절이나 초록만 읽은 경우 문헌 접근 상태에 기록한다.
 - excerpt: 수동 대조에 필요한 짧은 원문 발췌. 출처별 인용 허용 범위 안에서 최소한만 사용한다. 긴 본문을 복사하지 않는다.
 
 `export --format cards`는 기존 claims로 `evidence-cards.md`를 만든다. 카드마다 주장·해석·미확인 사항·버전·위치·원문 링크·발췌를 보여 준다. 출처의 진실성과 해석의 타당성은 원문 대조가 필요하다.
 
-`novelty.comparison`은 problem/method/assumptions/data/evaluation/contribution 6개 키를 사용한다. 기존 한국어 키 문제/방법/가정/데이터/평가/기여도 지원한다. 각 값은 `{"difference":"확인한 차이와 비교 범위","evidence":[근거 객체]}`다. 모든 축에 실제 본문 근거를 연결하고 closest_paper_ids의 각 문헌을 비교에서 인용한다. 문자열만 있는 기존 비교는 조건부로 남는다. 성공한 0건 검색은 정상 이력이지만 그 자체로 노벨티 증거가 되지 않는다.
+`novelty.comparison`은 problem/method/assumptions/data/evaluation/contribution 6개 키를 사용한다. 기존 한국어 키 문제/방법/가정/데이터/평가/기여도 지원한다. 각 값은 `{"difference":"확인한 차이와 비교 범위","evidence":[근거 객체]}`다. 모든 축에 전문 근거를 연결하고 closest_paper_ids의 각 문헌을 비교에서 인용한다. 문자열만 있는 기존 비교는 조건부로 남는다. 검색 결과가 0건이면 성공 이력과 검색 범위를 기록한다.
 
 ## 2. 파일럿 측정과 자원 추정
 
@@ -146,7 +146,7 @@ python3 "$SCRIPT" export ./research-run/state.json --final --format all
 
 resource_plan.scope의 독립 평가 단위와 제공된 사건 단위는 효과 계획과 같아야 한다. 불일치는 입력 오류로 validate에서 먼저 보고하며, 값이 부족해 추가 측정이 필요한 정상 pending 기록과 구분한다. 내보내기에도 같은 단위 검사를 적용한다.
 
-최종 노벨티 검사는 후보별 search_ids가 성공한 novelty 갈래 검색을 가리키는지와 distinct_within_scope 판정·불확실성 기록도 함께 확인한다. 검색 ID만 없거나 실패·다른 갈래를 가리키는 상태를 6축 비교가 채워졌다는 이유로 최종 통과시키지 않는다.
+최종 노벨티 검사는 같은 후보의 성공한 검색인지, 비교축과 후보·질의 공통 용어가 있는지, 채택한 결과마다 전문 확인 또는 제외 사유가 있는지 검사한다. 0건 검색에는 미확인 범위가 필요하다. 6축 비교와 distinct_within_scope 판정·불확실성은 별도로 기록한다.
 
 ## 9. 파일럿 결과로 후보 재평가
 
@@ -158,8 +158,8 @@ python3 "$SCRIPT" record-pilot-result ./research-run/state.json C1 ./result.json
 python3 "$SCRIPT" evaluate ./research-run/state.json
 ```
 
-- 계획은 id, metric, direction(higher/lower), minimum_delta(최소 개선량), baseline, data_version, controls, below_target(revise/stop)을 기록한다. 실험을 진행할 만큼 의미 있는 변화와 비교 한계를 먼저 정한다. 당시 질문·가설·최소 실험·설계를 저장한다.
-- 결과는 run_id, protocol_id, status(measured/failed/inconclusive), data_version, configuration(코드 버전·실행 설정·분할·시드 등을 식별하는 값), notes(관찰 범위와 한계), source(실제 평가 로그)를 기록한다. 같은 조건에서 비교를 완료한 measured에는 baseline_value와 candidate_value를 넣는다. 기준선 실행 오류·통제 불일치·정밀도 부족은 failed 또는 inconclusive로 기록한다.
-- 실제 개선량이 계획 기준 이상이면 continue로 표시한다. 미달이면 계획에 정해 둔 revise 또는 stop을 적용한다. 실행 실패·판정 불가·변경된 설계는 재검토가 필요하다. stop은 해당 파일럿 설계의 중단이며 원래 질문의 일반적 반증을 뜻하지 않는다.
-- 제안 점수는 보존한다. 같은 평가 상태에서 진행 근거가 있는 후보를 앞에 두고 재검토 후보는 뒤로 보낸다. 보고서에서 중단 후보도 실행 근거와 함께 확인할 수 있다. 기존 명시 선택은 사용자가 검토할 수 있게 남으며, 중단·재검토 후보는 최종 선택 오류로 표시한다.
-- 질문·가설·최소 실험·설계를 바꾸면 새 계획 ID가 필요하다. 계획과 실행 이력을 원본 데이터에 남긴다. CLI는 계획이 결과보다 먼저 등록됐는지와 로그 참조 형식을 검사한다. 결과를 보기 전에 계획을 정했는지, 로그가 정확한지, 통제 조건을 지켰는지는 실행 이력과 원본으로 대조한다.
+- 계획은 id, metric, direction(higher/lower), minimum_delta, baseline, data_version, controls, below_target(revise/stop), required_runs(1 이상), fixed_conditions, seeds를 기록한다. fixed_conditions는 split(분할 버전·매니페스트), checkpoint(기준선·후보 체크포인트 식별), code(커밋 또는 해시), evaluation(지표·평가 설정 파일 버전)을 담는다. 해당 없는 항목은 그 조건을 식별할 값을 명시한다. seeds는 사전에 허용한 고유한 0 이상의 정수 배열이며 required_runs 이상을 지정한다.
+- 결과는 run_id, protocol_id, status(measured/failed/inconclusive), data_version, configuration, notes, source(실제 평가 로그와 실행 위치)를 기록한다. measured에는 baseline_value, candidate_value, 실행 로그에서 확인한 fixed_conditions와 seed를 붙인다. 같은 계획과 로그 위치는 한 실행으로 센다.
+- 서로 다른 허용 시드에서 데이터 버전과 고정 조건이 일치한 실측만 계획 실행 수에 포함한다. 불일치나 중복 시드는 보고서에 판정 제외 사유를 표시하고 inconclusive로 보류한다. 일치한 실행이 계획 수에 미달하면 pending이다. 모두 기준을 충족하면 continue, 모두 미달이면 revise 또는 stop이다. 결과가 엇갈리면 inconclusive다. 실패·판정 불가 실행도 남긴다.
+- 제안 점수는 보존하고 진행 근거가 있는 후보를 같은 평가 상태에서 앞에 둔다. 보고서에는 현재 판정에 사용한 모든 실행과 로그가 표시된다. 고정 선택과 자동 추천 순서가 다르면 보고서와 첫 주 체크리스트에 두 선택을 보여 준다. 미완료·중단·재검토 파일럿 후보는 최종 선택 전에 검토한다.
+- 연구 질문·설계·데이터 버전·분할·체크포인트가 바뀌거나 기존 계획에 고정 조건·시드 기록이 없으면 stale로 표시한다. 기존 로그를 남기고 새 계획 ID로 검증한다. CLI는 기록된 식별자를 대조하며 실제 사용값과 사전 계획 시점은 실행 로그와 원본에서 확인한다.

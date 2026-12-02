@@ -1,11 +1,13 @@
 import math
-from .literature import source_ok, evidence_errors, valid_id_list, validate_claims
+from .literature import (source_ok, evidence_errors, valid_id_list, validate_claims, candidate_conflict_errors,
+                         claim_full_text_errors, full_text_paper_ids)
 from .state import CRITERIA, GATES, candidate_stages, invalidate, now
 from .planning import readiness_reasons
 from .pilot_review import pilot_decision
-from .synthesis import candidate_comparison_errors, direction_errors, direction_id
+from .synthesis import candidate_comparison_errors, direction_errors, direction_groups
+from .budget import NOVELTY_AXES, novelty_review_errors, novelty_scope_errors
 
-AXES = dict(zip(("problem", "method", "assumptions", "data", "evaluation", "contribution"), ("문제", "방법", "가정", "데이터", "평가", "기여")))
+AXES = dict(zip(NOVELTY_AXES, ("문제", "방법", "가정", "데이터", "평가", "기여")))
 
 
 def gap_errors(candidate, state):
@@ -34,10 +36,7 @@ def gap_errors(candidate, state):
                 errors.append(f"gap {gid} / claim {cid}: 문헌 근거 배열 필요")
                 continue
             errors.extend(validate_claims({"papers": state["papers"], "claims": [claim], "conflicts": []}))
-            for ref in refs:
-                if state.get("full_paper_workflow") and ref.get("scope") != "full_text":
-                    errors.append(f"gap {gid} / claim {cid}: 전문 근거 필요")
-                errors.extend(f"gap {gid} / claim {cid}: {issue}" for issue in evidence_errors(ref, state))
+            errors.extend(f"gap {gid} / claim {cid}: {issue}" for issue in claim_full_text_errors(claim, state))
     return errors
 
 
@@ -51,6 +50,11 @@ def novelty_errors(candidate, state):
         for sid in search_ids)
     if novelty.get("status") != "distinct_within_scope" or not checked or not novelty.get("uncertainty"):
         errors.append("후보별 노벨티 재검색/비교 미완료")
+    if checked:
+        for sid in search_ids:
+            entry = searches[sid]
+            issues = novelty_scope_errors(entry, candidate) or novelty_review_errors(entry, state)
+            errors.extend(f"노벨티 검색 {sid}: {issue}" for issue in issues)
     comparison = novelty.get("comparison")
     if not isinstance(comparison, dict):
         return errors + ["노벨티: 근거를 연결한 6축 비교 필요"]
@@ -61,11 +65,9 @@ def novelty_errors(candidate, state):
             continue
         read_support = False
         for ref in axis["evidence"]:
-            issues = evidence_errors(ref, state)
+            issues = evidence_errors(ref, state, full_text=True)
             errors.extend(f"노벨티 {key}: {e}" for e in issues)
-            if state.get("full_paper_workflow") and isinstance(ref, dict) and ref.get("scope") != "full_text":
-                errors.append(f"노벨티 {key}: 전문으로 확인한 비교 근거 필요")
-            if not issues and ref.get("scope") in ("partial", "full_text"):
+            if not issues:
                 read_support = True
                 cited.add(ref.get("paper_id"))
         if not read_support:
@@ -159,15 +161,13 @@ def scope_review_reasons(candidate, state):
     if review["verdict"] != "retain":
         return ["scope_review: 유지 가치가 확인되지 않은 축소안을 최종 질문으로 채택할 수 없음"]
     read_support = False
-    accepted_scopes = ("full_text",) if state.get("full_paper_workflow") else ("partial", "full_text")
     for ref in review.get("evidence", []):
-        issues = evidence_errors(ref, state)
+        issues = evidence_errors(ref, state, full_text=True)
         errors.extend(f"scope_review: {issue}" for issue in issues)
-        if not issues and ref.get("scope") in accepted_scopes:
+        if not issues:
             read_support = True
     if not read_support:
-        required = "전문" if state.get("full_paper_workflow") else "본문"
-        errors.append(f"scope_review: 축소 뒤 남는 연구 가치에 연결한 실제 {required} 근거 필요")
+        errors.append("scope_review: 축소 뒤 남는 연구 가치에 연결한 실제 전문 근거 필요")
     return errors
 
 
@@ -209,7 +209,7 @@ def evaluate(candidate, state):
     if pilot_status == "stop":
         failed = True
         reasons.append("파일럿이 사전에 정한 진행 기준에 미달해 이 설계를 중단")
-    elif pilot_status in ("revise", "failed", "inconclusive", "stale"):
+    elif pilot_status in ("pending", "revise", "failed", "inconclusive", "stale"):
         conditional = True
         reasons.append(f"파일럿 재검토 필요: {pilot_status}")
     for name in GATES:
@@ -226,7 +226,7 @@ def evaluate(candidate, state):
     review = candidate.get("review") or {}
     if review.get("stage", "detailed") != "detailed":
         return {"id": candidate["id"], "status": "rejected" if failed else "conditional", "score": None,
-                "direction_id": direction_id(candidate), "pilot_status": pilot_status,
+                "pilot_status": pilot_status,
                 "reasons": reasons + ["상세 검토 전: " + review.get("reason", "판단 기록 필요")]
                            + review_errors(candidate)}
     novelty = candidate.get("novelty", {})
@@ -247,16 +247,19 @@ def evaluate(candidate, state):
         reasons.extend(missing_links)
         if not candidate.get("gap_review"):
             reasons.append("gap_review: 근거 부족 사유와 다음 확인 작업을 기록해야 함")
-    papers = {p["id"] for p in state["papers"] if not p.get("excluded")}
+    papers = full_text_paper_ids(state)
     closest = novelty.get("closest_paper_ids", [])
     if not closest or set(closest) - papers:
         conditional = True
-        reasons.append("가장 가까운 선행 연구를 확인해야 함")
-    conflict_ids = set(candidate.get("conflict_ids", []))
-    conflicts = {c["id"]: c for c in state["conflicts"]}
-    if any(c not in conflicts or conflicts[c].get("status") != "resolved" for c in conflict_ids):
+        reasons.append("가장 가까운 선행 연구의 전문을 확인해야 함")
+    unread = set(candidate.get("paper_ids", [])) - papers
+    if unread:
         conditional = True
-        reasons.append("관련 주장 충돌이 미해결: 검증 계획 필요")
+        reasons.append("후보 근거의 전문 확인 필요: " + ", ".join(sorted(unread)))
+    conflicts = candidate_conflict_errors(candidate, state)
+    if conflicts:
+        conditional = True
+        reasons.extend(conflicts)
     score, total, complete = 0, 0, True
     for name in CRITERIA:
         if state["config"]["weights"][name] == 0:
@@ -275,27 +278,28 @@ def evaluate(candidate, state):
         conditional = True
         reasons.append("평가 점수의 근거/불확실성 미완료")
     return {"id": candidate["id"], "status": "rejected" if failed else "conditional" if conditional else "passed",
-            "direction_id": direction_id(candidate), "pilot_status": pilot_status,
+            "pilot_status": pilot_status,
             "score": round(score / total, 2) if complete and total else None, "reasons": reasons}
 
 
 def rank(state):
-    result = [evaluate(c, state) for c in state["candidates"]]
+    directions = direction_groups(state["candidates"])
+    result = [{**evaluate(c, state), "direction_id": directions.get(c["id"])} for c in state["candidates"]]
     order = {"passed": 0, "conditional": 1, "rejected": 2}
-    pilot_order = {"continue": 0, "revise": 2, "failed": 2, "inconclusive": 2, "stale": 2}
+    pilot_order = {"continue": 0, "pending": 2, "revise": 2, "failed": 2, "inconclusive": 2, "stale": 2}
     return sorted(result, key=lambda x: (order[x["status"]], pilot_order.get(x["pilot_status"], 1),
                                          -(x["score"] if x["score"] is not None else -1)))
 
 
-def selected_candidates(state):
+def selected_candidates(state, ranking=None, *, automatic=False):
     by_id = {c["id"]: c for c in state["candidates"]}
     selection = state.get("report", {}).get("selected_candidate_ids")
-    if selection is not None:
+    if selection is not None and not automatic:
         if not valid_id_list(selection) or set(selection) - by_id.keys():
             raise ValueError("report.selected_candidate_ids: 고유한 실제 후보 ID 배열 필요")
         return [by_id[cid] for cid in selection]
     selected, seen = [], set()
-    for item in rank(state):
+    for item in rank(state) if ranking is None else ranking:
         direction = item["direction_id"]
         if item["status"] == "rejected" or direction in seen:
             continue
@@ -305,3 +309,19 @@ def selected_candidates(state):
         if len(selected) == 5:
             break
     return selected
+
+
+def selection_notice(state, ranking=None):
+    selection = state.get("report", {}).get("selected_candidate_ids")
+    if selection is None:
+        return []
+    ranking = rank(state) if ranking is None else ranking
+    suggested = selected_candidates(state, ranking, automatic=True)
+    ids = [candidate["id"] for candidate in suggested]
+    if selection == ids:
+        return []
+    by_id = {row["id"]: row for row in ranking}
+    next_ids = ", ".join(f"{cid} ({by_id[cid]['status']}, 파일럿 {by_id[cid]['pilot_status'] or '미등록'})"
+                         for cid in ids)
+    return [f"고정 선택 {', '.join(selection) or '없음'} · 현재 자동 추천 {next_ids or '없음'}",
+            "추천과 고정 선택이 다릅니다. 후보 비교와 파일럿 결과를 확인해 선택을 갱신할 수 있습니다."]
